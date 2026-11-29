@@ -375,3 +375,88 @@ def bulk_set_payroll_numbers(
             results.append({"user_id": uid, "ok": False, "error": "not found"})
     db.commit()
     return results
+
+
+@router.get("/incidents-gap-report")
+def incidents_gap_report(
+    site_group:   str = "Showcase",
+    days:         int = 60,
+    min_shifts:   int = 8,
+    max_incidents:int = 2,
+    db: Session = Depends(get_db),
+    _:  models.User = Depends(require_superadmin),
+):
+    """Staff whose primary assigned site is in `site_group`, who have
+    worked at least `min_shifts` clock-ins in the last `days`, but have
+    recorded `max_incidents` or fewer incident reports in the same window.
+    Default: Showcase staff with >=8 shifts and <=2 incidents in the last 60 days.
+    """
+    from sqlalchemy import func
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+
+    users = (
+        db.query(models.User)
+        .join(models.Site, models.User.assigned_site_id == models.Site.id)
+        .filter(
+            models.Site.group == site_group,
+            models.User.is_active == True,
+            models.User.is_archived.isnot(True),
+            models.User.is_erased.isnot(True),
+        )
+        .all()
+    )
+    if not users:
+        return []
+
+    uids = [u.id for u in users]
+
+    shift_rows = (
+        db.query(models.ClockEvent.user_id, func.count(models.ClockEvent.id))
+        .filter(
+            models.ClockEvent.user_id.in_(uids),
+            models.ClockEvent.event_type == models.ClockEventType.clock_in,
+            models.ClockEvent.timestamp  >= cutoff,
+        )
+        .group_by(models.ClockEvent.user_id)
+        .all()
+    )
+    shift_counts = {uid: n for uid, n in shift_rows}
+
+    from sqlalchemy import cast, Date
+    incident_rows = (
+        db.query(models.IncidentReport.user_id, func.count(models.IncidentReport.id))
+        .filter(
+            models.IncidentReport.user_id.in_(uids),
+            models.IncidentReport.date_of_incident >= cutoff.date().isoformat(),
+        )
+        .group_by(models.IncidentReport.user_id)
+        .all()
+    )
+    incident_counts = {uid: n for uid, n in incident_rows}
+
+    out = []
+    for u in users:
+        shifts    = shift_counts.get(u.id, 0)
+        incidents = incident_counts.get(u.id, 0)
+        if shifts >= min_shifts and incidents <= max_incidents:
+            out.append({
+                "user_id":        u.id,
+                "name":           u.full_name,
+                "staff_id":       u.staff_id,
+                "payroll_number": u.payroll_number or "",
+                "email":          u.email,
+                "assigned_site":  u.assigned_site.name if u.assigned_site else None,
+                "shifts_last_period": shifts,
+                "incidents_last_period": incidents,
+            })
+
+    out.sort(key=lambda r: (r["incidents_last_period"], -r["shifts_last_period"], r["name"]))
+    return {
+        "window_days":   days,
+        "site_group":    site_group,
+        "min_shifts":    min_shifts,
+        "max_incidents": max_incidents,
+        "total":         len(out),
+        "staff":         out,
+    }
