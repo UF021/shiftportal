@@ -148,11 +148,12 @@ export default function ApplyPage() {
     if (step === 4) {
       if (!form.nok_name.trim() || !form.nok_phone.trim())
         return setErr('Please provide emergency contact details.'), false
-      const ans = parseInt(captchaAns, 10)
-      if (isNaN(ans) || ans !== captchaA + captchaB) {
-        refreshCaptcha()
-        return setErr('Incorrect answer to the security question. Please try again.'), false
-      }
+      const cleaned = String(captchaAns).replace(/\D/g, '')
+      if (!cleaned)
+        return setErr(`Please answer the security question (${captchaA} + ${captchaB}).`), false
+      const ans = parseInt(cleaned, 10)
+      if (ans !== captchaA + captchaB)
+        return setErr(`Incorrect answer. ${captchaA} + ${captchaB} = ${captchaA + captchaB}. Please try again.`), false
     }
     return true
   }
@@ -356,11 +357,14 @@ export default function ApplyPage() {
                 What is {captchaA} + {captchaB}?
               </span>
               <input
-                type="number"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                autoComplete="off"
+                maxLength={3}
                 value={captchaAns}
-                onChange={e => setCaptchaAns(e.target.value)}
+                onChange={e => setCaptchaAns(e.target.value.replace(/\D/g, '').slice(0, 3))}
                 placeholder="?"
-                min={0} max={99}
                 style={{
                   width:72, padding:'10px 12px', borderRadius:8,
                   border:'1.5px solid #b0d0b0', background:'#fff',
@@ -368,6 +372,15 @@ export default function ApplyPage() {
                   textAlign:'center', outline:'none', boxSizing:'border-box',
                 }}
               />
+              <button
+                type="button"
+                onClick={refreshCaptcha}
+                title="Get a new question"
+                style={{
+                  padding:'8px 10px', borderRadius:8, border:'1px solid #b0d0b0',
+                  background:'#fff', color:'#2e7d32', fontSize:13, cursor:'pointer',
+                }}
+              >↻ New question</button>
             </div>
           </div>
         </>}
