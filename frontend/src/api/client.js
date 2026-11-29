@@ -183,6 +183,7 @@ export const extendTrial     = (id,d)  => api.post(`/superadmin/organisations/${
 export const assignPlan      = d       => api.post('/billing/assign', d)
 export const orgSignup       = d       => api.post('/orgs/signup', d)
 export const getUserChanges  = params  => api.get('/superadmin/user-changes', { params })
+export const getIncidentsGap = params  => api.get('/superadmin/incidents-gap-report', { params })
 
 // Status (public, no auth)
 export const getApiStatus    = ()      => axios.get(`${BASE}/status`)
