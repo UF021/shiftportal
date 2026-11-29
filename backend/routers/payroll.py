@@ -214,18 +214,19 @@ def payroll_export_csv(
     w.writerow(["Generated", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")])
     w.writerow([])
 
-    # Column headers
+    # Column headers — Staff ID is always the first column
     w.writerow([
-        "Payroll No.", "Full Name", "Email", "Staff Type",
+        "Staff ID", "Payroll No.", "Full Name", "Email", "Staff Type",
         "Address", "NI Number", "Date of Birth", "Phone",
         "Employment Start", "New This Period?",
         "Shifts", "Hours Worked", "Bank Holiday Hours", "Holiday Pay Hours",
         "Parental Leave (Days)",
-        "Pay Rate (£/hr)", "Gross Pay (£)", "Staff ID",
+        "Pay Rate (£/hr)", "Gross Pay (£)",
     ])
 
     for e in employees:
         w.writerow([
+            e["staff_id"] or "",
             e["payroll_number"],
             e["name"],
             e["email"],
@@ -243,13 +244,12 @@ def payroll_export_csv(
             e["parental_leave_days"] if e["parental_leave_days"] else "",
             f"{e['pay_rate']:.2f}",
             f"{e['gross_pay']:.2f}",
-            e["staff_id"],
         ])
 
     # Totals row
     w.writerow([])
     w.writerow([
-        "", "TOTALS", "", "", "", "", "", "", "", "",
+        "", "", "TOTALS", "", "", "", "", "", "", "", "",
         sum(e["shifts"] for e in employees),
         f"{sum(e['hours'] for e in employees):.2f}",
         f"{sum(e['bank_holiday_hours'] for e in employees):.2f}",
@@ -257,7 +257,6 @@ def payroll_export_csv(
         sum(e["parental_leave_days"] for e in employees) or "",
         "",
         f"{sum(e['gross_pay'] for e in employees):.2f}",
-        "",
     ])
 
     out.seek(0)

@@ -303,9 +303,10 @@ def update_staff(
             log_field_change(db, u, hr, 'role', u.role.value, req.role)
         u.role = models.UserRole(req.role)
     # Employment
-    if req.staff_id is not None:
-        if req.staff_id != u.staff_id:
-            log_field_change(db, u, hr, 'staff_id', u.staff_id, req.staff_id)
+    if req.staff_id is not None and req.staff_id != u.staff_id:
+        if hr.role != models.UserRole.superadmin:
+            raise HTTPException(403, "Only superadmin can change Staff ID")
+        log_field_change(db, u, hr, 'staff_id', u.staff_id, req.staff_id)
         u.staff_id = req.staff_id
     if req.employment_start_date is not None: u.employment_start_date = req.employment_start_date
     if req.pay_rate              is not None: u.pay_rate              = req.pay_rate

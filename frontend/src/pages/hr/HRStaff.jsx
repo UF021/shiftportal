@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { getAllStaff, getArchivedStaff, archiveStaff, unarchiveStaff, updateStaff, getMySites, deleteStaff, bulkDeleteStaff, blockStaff, unblockStaff, reactivateStaff, bulkBlockStaff, mergeStaff } from '../../api/client'
+import { useAuth } from '../../api/AuthContext'
 import { fmtDate } from '../../api/utils'
 
 const PRESET_PAY = ['12.71','12.80','12.90','13.00']
@@ -172,6 +173,8 @@ function MergeModal({ pair, onConfirm, onCancel, busy }) {
 export default function HRStaff() {
   const { pathname } = useLocation()
   const navigate     = useNavigate()
+  const { user }     = useAuth()
+  const isSuperadmin = user?.role === 'superadmin'
   const [tab,    setTab]    = useState(pathname.endsWith('/archived') ? 'archived' : 'active')
 
   // Sync tab when React Router reuses this component across /hr/staff ↔ /hr/staff/archived
@@ -234,6 +237,7 @@ export default function HRStaff() {
     const initial = {}
     filtered.forEach(s => {
       initial[s.id] = {
+        staff_id:              s.staff_id && s.staff_id !== 'TBC' ? s.staff_id : '',
         pay_rate:              s.pay_rate != null ? String(parseFloat(s.pay_rate).toFixed(2)) : '12.71',
         staff_type:            s.staff_type || 'payroll',
         employment_start_date: s.employment_start_date || '',
@@ -256,28 +260,39 @@ export default function HRStaff() {
   }
 
   function isChanged(s, field) {
-    const orig = field === 'pay_rate'
-      ? (s.pay_rate != null ? String(parseFloat(s.pay_rate).toFixed(2)) : '')
-      : (s[field] || '')
+    let orig
+    if (field === 'pay_rate') {
+      orig = s.pay_rate != null ? String(parseFloat(s.pay_rate).toFixed(2)) : ''
+    } else if (field === 'staff_id') {
+      orig = s.staff_id && s.staff_id !== 'TBC' ? s.staff_id : ''
+    } else {
+      orig = s[field] || ''
+    }
     return (bulkEdits[s.id]?.[field] ?? '') !== orig
   }
 
+  const BULK_FIELDS_BASE = ['pay_rate','staff_type','employment_start_date','sia_licence','sia_expiry','ni_number']
+  const bulkFields = isSuperadmin ? ['staff_id', ...BULK_FIELDS_BASE] : BULK_FIELDS_BASE
+
   async function saveBulkEdits() {
     setBulkSaving(true)
-    const fields = ['pay_rate','staff_type','employment_start_date','sia_licence','sia_expiry','ni_number']
-    const toSave = filtered.filter(s => fields.some(f => isChanged(s, f)))
+    const toSave = filtered.filter(s => bulkFields.some(f => isChanged(s, f)))
     if (!toSave.length) { cancelBulkEdit(); return }
     try {
       await Promise.all(toSave.map(s => {
         const e = bulkEdits[s.id]
-        return updateStaff(s.id, {
+        const payload = {
           pay_rate:              e.pay_rate              ? parseFloat(e.pay_rate) : null,
           staff_type:            e.staff_type            || 'payroll',
           employment_start_date: e.employment_start_date || null,
           sia_licence:           e.sia_licence           || null,
           sia_expiry:            e.sia_expiry            || null,
           ni_number:             e.ni_number             ? e.ni_number.toUpperCase() : null,
-        })
+        }
+        if (isSuperadmin && isChanged(s, 'staff_id')) {
+          payload.staff_id = e.staff_id ? e.staff_id.trim().toUpperCase() : null
+        }
+        return updateStaff(s.id, payload)
       }))
       showToast(`✅ ${toSave.length} staff record${toSave.length !== 1 ? 's' : ''} updated.`)
       setBulkEditMode(false)
@@ -655,7 +670,7 @@ export default function HRStaff() {
         {tab === 'active' && bulkEditMode && (
           <>
             <span style={{ fontSize:13, color:'var(--text-muted)', marginLeft:'auto' }}>
-              {filtered.filter(s => ['pay_rate','staff_type','employment_start_date','sia_licence','sia_expiry','ni_number'].some(f => isChanged(s, f))).length} row{filtered.filter(s => ['pay_rate','staff_type','employment_start_date','sia_licence','sia_expiry','ni_number'].some(f => isChanged(s, f))).length !== 1 ? 's' : ''} changed
+              {filtered.filter(s => bulkFields.some(f => isChanged(s, f))).length} row{filtered.filter(s => bulkFields.some(f => isChanged(s, f))).length !== 1 ? 's' : ''} changed
             </span>
             <button onClick={cancelBulkEdit} className="btn btn-outline" style={{ fontSize:13, padding:'7px 16px' }} disabled={bulkSaving}>
               Cancel
@@ -773,6 +788,7 @@ export default function HRStaff() {
                 <th style={{ width:36 }}>
                   <input type="checkbox" checked={allSelected} onChange={toggleAll} title={allSelected ? 'Deselect all' : 'Select all'} />
                 </th>
+                <th>Staff ID</th>
                 <th>Name</th>
                 <th>Pay/hr</th>
                 <th>Category</th>
@@ -798,6 +814,19 @@ export default function HRStaff() {
                     <tr key={s.id} style={{ background: selected.has(s.id) ? 'rgba(106,191,63,.04)' : undefined }}>
                       <td style={{ textAlign:'center' }}>
                         <input type="checkbox" checked={selected.has(s.id)} onChange={() => toggleRow(s.id)} />
+                      </td>
+                      <td style={isSuperadmin ? chStyle('staff_id') : undefined}>
+                        {isSuperadmin ? (
+                          <input value={e.staff_id ?? ''}
+                            onChange={ev => bCell(s.id, 'staff_id', ev.target.value.toUpperCase())}
+                            placeholder="—"
+                            title="Editable by superadmin only"
+                            style={{ ...inp, width:90, fontFamily:'DM Mono,monospace', textTransform:'uppercase' }} />
+                        ) : (
+                          <span style={{ fontFamily:'DM Mono,monospace', fontSize:12, color:'var(--text-muted)' }}>
+                            {s.staff_id && s.staff_id !== 'TBC' ? s.staff_id : ''}
+                          </span>
+                        )}
                       </td>
                       <td>
                         <div style={{ fontWeight:600, fontSize:13 }}>{s.full_name}</div>
@@ -849,7 +878,7 @@ export default function HRStaff() {
                   )
                 })}
                 {filtered.length === 0 && (
-                  <tr><td colSpan={8} style={{ textAlign:'center', padding:40, color:'var(--text-muted)' }}>No staff found.</td></tr>
+                  <tr><td colSpan={9} style={{ textAlign:'center', padding:40, color:'var(--text-muted)' }}>No staff found.</td></tr>
                 )}
               </tbody>
             </table>
