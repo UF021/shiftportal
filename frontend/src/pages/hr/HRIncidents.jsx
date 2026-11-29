@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   getIncidents, reviewIncident, forwardIncident, triggerIncidentReminders,
   getAutoForwards, upsertAutoForward, deleteAutoForward, getMySites,
+  getIncidentsGap,
 } from '../../api/client'
 import { useBrand } from '../../api/BrandContext'
 
@@ -313,6 +314,145 @@ function AutoForwardSettings({ colour }) {
   )
 }
 
+function GapReportPanel({ colour }) {
+  const c = colour || '#6abf3f'
+  const [open,         setOpen]         = useState(false)
+  const [data,         setData]         = useState(null)
+  const [loading,      setLoading]      = useState(false)
+  const [err,          setErr]          = useState('')
+  const [copied,       setCopied]       = useState(false)
+  const [siteGroup,    setSiteGroup]    = useState('Showcase')
+  const [days,         setDays]         = useState(60)
+  const [minShifts,    setMinShifts]    = useState(8)
+  const [maxIncidents, setMaxIncidents] = useState(2)
+
+  async function run() {
+    setLoading(true); setErr('')
+    try {
+      const r = await getIncidentsGap({
+        site_group: siteGroup, days, min_shifts: minShifts, max_incidents: maxIncidents,
+      })
+      setData(r.data)
+    } catch (ex) {
+      setErr(ex.response?.data?.detail || 'Failed to load report')
+    } finally { setLoading(false) }
+  }
+
+  function copyForEmail() {
+    if (!data?.staff?.length) return
+    const text = data.staff.map(s =>
+      `• ${s.name} (${s.staff_id || '—'}) — ${s.assigned_site || 'Unassigned'} — ${s.shifts_last_period} shifts, ${s.incidents_last_period} incident${s.incidents_last_period === 1 ? '' : 's'}`
+    ).join('\n')
+    navigator.clipboard.writeText(text)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  const inp = {
+    padding:'8px 10px', borderRadius:7, border:'1px solid var(--border)',
+    background:'var(--navy-light)', color:'var(--text)', fontSize:13, outline:'none',
+    boxSizing:'border-box', width:'100%',
+  }
+  const lbl = { fontSize:11, color:'var(--text-muted)', display:'block', marginBottom:4, textTransform:'uppercase', letterSpacing:'.06em' }
+  const th  = { textAlign:'left', padding:'10px 12px', fontSize:11, fontWeight:700,
+    textTransform:'uppercase', letterSpacing:'.06em', color:'var(--text-muted)',
+    borderBottom:'1px solid var(--border)' }
+  const td  = { padding:'10px 12px', fontSize:13, borderBottom:'1px solid var(--border)' }
+
+  return (
+    <div style={{ background:'var(--navy-mid)', border:'1px solid var(--border)', borderRadius:12, marginBottom:24, overflow:'hidden' }}>
+      <div onClick={() => setOpen(o => !o)} style={{
+        padding:'14px 20px', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'space-between',
+        background: open ? 'var(--navy-light)' : 'transparent',
+      }}>
+        <div>
+          <div style={{ fontWeight:700, fontSize:14 }}>🔍 Under-reporting gap check</div>
+          <div style={{ fontSize:12, color:'var(--text-muted)', marginTop:2 }}>
+            Find regular staff in a site group who have filed few or no incident reports
+          </div>
+        </div>
+        <span style={{ fontSize:14, color:'var(--text-muted)' }}>{open ? '▲' : '▼'}</span>
+      </div>
+
+      {open && (
+        <div style={{ padding:'16px 20px 20px', borderTop:'1px solid var(--border)' }}>
+          <div style={{ display:'grid', gridTemplateColumns:'repeat(4, 1fr) auto', gap:12, alignItems:'end', marginBottom:14 }}>
+            <div><label style={lbl}>Site group</label>
+              <input value={siteGroup} onChange={e => setSiteGroup(e.target.value)} style={inp} /></div>
+            <div><label style={lbl}>Window (days)</label>
+              <input type="number" min={1} max={365} value={days} onChange={e => setDays(+e.target.value)} style={inp} /></div>
+            <div><label style={lbl}>Min shifts</label>
+              <input type="number" min={1} max={500} value={minShifts} onChange={e => setMinShifts(+e.target.value)} style={inp} /></div>
+            <div><label style={lbl}>Max incidents</label>
+              <input type="number" min={0} max={100} value={maxIncidents} onChange={e => setMaxIncidents(+e.target.value)} style={inp} /></div>
+            <button onClick={run} disabled={loading} style={{
+              padding:'10px 18px', borderRadius:8, border:'none',
+              background:c, color:'#fff', fontWeight:700, fontSize:13,
+              cursor: loading ? 'wait' : 'pointer',
+            }}>{loading ? 'Loading…' : 'Run'}</button>
+          </div>
+
+          {err && (
+            <div style={{ background:'rgba(224,85,85,.1)', border:'1px solid rgba(224,85,85,.3)', borderRadius:8, padding:'10px 14px', color:'#fca5a5', fontSize:13, marginBottom:12 }}>
+              ⚠ {err}
+            </div>
+          )}
+
+          {data && !err && (
+            <>
+              <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:10, flexWrap:'wrap', gap:10 }}>
+                <div style={{ fontSize:12, color:'var(--text-muted)' }}>
+                  {data.total} staff flagged · {data.site_group} · last {data.window_days} days · ≥{data.min_shifts} shifts · ≤{data.max_incidents} incidents
+                </div>
+                {data.staff.length > 0 && (
+                  <button onClick={copyForEmail} style={{
+                    padding:'6px 14px', borderRadius:6, border:`1px solid ${c}55`,
+                    background:'transparent', color:c, fontSize:12, cursor:'pointer', fontWeight:600,
+                  }}>{copied ? '✓ Copied!' : 'Copy list for email'}</button>
+                )}
+              </div>
+              {data.staff.length === 0 ? (
+                <div style={{ fontSize:13, color:'var(--text-muted)', padding:'16px 0', textAlign:'center' }}>
+                  No staff match the current filters. Try lowering Min shifts or raising Max incidents.
+                </div>
+              ) : (
+                <div style={{ overflowX:'auto' }}>
+                  <table style={{ width:'100%', borderCollapse:'collapse' }}>
+                    <thead><tr>
+                      <th style={th}>Name</th>
+                      <th style={th}>Staff ID</th>
+                      <th style={th}>Payroll #</th>
+                      <th style={th}>Assigned site</th>
+                      <th style={th}>Email</th>
+                      <th style={{ ...th, textAlign:'right' }}>Shifts</th>
+                      <th style={{ ...th, textAlign:'right' }}>Incidents</th>
+                    </tr></thead>
+                    <tbody>
+                      {data.staff.map(s => (
+                        <tr key={s.user_id}>
+                          <td style={{ ...td, fontWeight:600 }}>{s.name}</td>
+                          <td style={{ ...td, fontFamily:'DM Mono,monospace', fontSize:12 }}>{s.staff_id || '—'}</td>
+                          <td style={{ ...td, fontFamily:'DM Mono,monospace', fontSize:12 }}>{s.payroll_number || ''}</td>
+                          <td style={td}>{s.assigned_site || <span style={{ color:'var(--text-muted)' }}>—</span>}</td>
+                          <td style={{ ...td, color:'var(--text-muted)', fontSize:12 }}>{s.email}</td>
+                          <td style={{ ...td, textAlign:'right', fontFamily:'DM Mono,monospace' }}>{s.shifts_last_period}</td>
+                          <td style={{ ...td, textAlign:'right', fontFamily:'DM Mono,monospace', color: s.incidents_last_period === 0 ? '#e05555' : '#f0a030' }}>
+                            {s.incidents_last_period}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function HRIncidents() {
   const { colour } = useBrand()
   const c          = colour || '#6abf3f'
@@ -426,6 +566,9 @@ export default function HRIncidents() {
 
       {/* Auto-forward settings */}
       <AutoForwardSettings colour={c} />
+
+      {/* Under-reporting gap report */}
+      <GapReportPanel colour={c} />
 
       {/* Filters */}
       <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>

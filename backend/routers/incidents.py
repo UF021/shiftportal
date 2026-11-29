@@ -136,6 +136,100 @@ def list_incidents(
     return [_fmt(r) for r in rows]
 
 
+@router.get("/gap-report")
+def incidents_gap_report(
+    site_group:    str = "Showcase",
+    days:          int = 60,
+    min_shifts:    int = 8,
+    max_incidents: int = 2,
+    db: Session = Depends(get_db),
+    hr: models.User = Depends(require_hr),
+):
+    """Active staff in the caller's org whose primary assigned site is in
+    `site_group`, who have worked at least `min_shifts` clock-ins in the
+    last `days`, but have recorded `max_incidents` or fewer incident reports
+    in the same window. Default: Showcase staff with >=8 shifts and <=2
+    incidents over 60 days. HR-scoped to the caller's organisation."""
+    from sqlalchemy import func
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    is_sa  = hr.role == models.UserRole.superadmin
+
+    user_q = (
+        db.query(models.User)
+        .join(models.Site, models.User.assigned_site_id == models.Site.id)
+        .filter(
+            models.Site.group == site_group,
+            models.User.is_active == True,
+            models.User.is_archived.isnot(True),
+            models.User.is_erased.isnot(True),
+        )
+    )
+    if not is_sa:
+        user_q = user_q.filter(models.User.organisation_id == hr.organisation_id)
+    users = user_q.all()
+    if not users:
+        return {
+            "window_days":   days,
+            "site_group":    site_group,
+            "min_shifts":    min_shifts,
+            "max_incidents": max_incidents,
+            "total":         0,
+            "staff":         [],
+        }
+
+    uids = [u.id for u in users]
+
+    shift_rows = (
+        db.query(models.ClockEvent.user_id, func.count(models.ClockEvent.id))
+        .filter(
+            models.ClockEvent.user_id.in_(uids),
+            models.ClockEvent.event_type == models.ClockEventType.clock_in,
+            models.ClockEvent.timestamp  >= cutoff,
+        )
+        .group_by(models.ClockEvent.user_id)
+        .all()
+    )
+    shift_counts = {uid: n for uid, n in shift_rows}
+
+    incident_rows = (
+        db.query(models.IncidentReport.user_id, func.count(models.IncidentReport.id))
+        .filter(
+            models.IncidentReport.user_id.in_(uids),
+            models.IncidentReport.date_of_incident >= cutoff.date().isoformat(),
+        )
+        .group_by(models.IncidentReport.user_id)
+        .all()
+    )
+    incident_counts = {uid: n for uid, n in incident_rows}
+
+    out = []
+    for u in users:
+        shifts    = shift_counts.get(u.id, 0)
+        incidents = incident_counts.get(u.id, 0)
+        if shifts >= min_shifts and incidents <= max_incidents:
+            out.append({
+                "user_id":              u.id,
+                "name":                 u.full_name,
+                "staff_id":             u.staff_id,
+                "payroll_number":       u.payroll_number or "",
+                "email":                u.email,
+                "assigned_site":        u.assigned_site.name if u.assigned_site else None,
+                "shifts_last_period":    shifts,
+                "incidents_last_period": incidents,
+            })
+
+    out.sort(key=lambda r: (r["incidents_last_period"], -r["shifts_last_period"], r["name"]))
+    return {
+        "window_days":   days,
+        "site_group":    site_group,
+        "min_shifts":    min_shifts,
+        "max_incidents": max_incidents,
+        "total":         len(out),
+        "staff":         out,
+    }
+
+
 # ── HR: auto-forward config CRUD ──────────────────────────────────────────────
 # These MUST be declared before /{incident_id}/... routes so Starlette's router
 # does not match the literal string "auto-forward" as an incident_id parameter.

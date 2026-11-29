@@ -64,7 +64,6 @@ import SuperDash        from './pages/superadmin/SuperDash'
 import SuperOrgs        from './pages/superadmin/SuperOrgs'
 import SuperNewOrg      from './pages/superadmin/SuperNewOrg'
 import SuperUserChanges from './pages/superadmin/SuperUserChanges'
-import SuperIncidentsGap from './pages/superadmin/SuperIncidentsGap'
 import StatusPage       from './pages/public/StatusPage'
 
 function Guard({ children, role }) {
@@ -178,7 +177,6 @@ export default function App() {
         <Route path="orgs"        element={<SuperOrgs />} />
         <Route path="new"         element={<SuperNewOrg />} />
         <Route path="user-changes" element={<SuperUserChanges />} />
-        <Route path="incidents-gap" element={<SuperIncidentsGap />} />
       </Route>
 
       {/* ── Public status page ── */}
