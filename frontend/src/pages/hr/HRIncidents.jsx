@@ -316,21 +316,44 @@ function AutoForwardSettings({ colour }) {
 
 function GapReportPanel({ colour }) {
   const c = colour || '#6abf3f'
-  const [open,         setOpen]         = useState(false)
-  const [data,         setData]         = useState(null)
-  const [loading,      setLoading]      = useState(false)
-  const [err,          setErr]          = useState('')
-  const [copied,       setCopied]       = useState(false)
-  const [siteGroup,    setSiteGroup]    = useState('Showcase')
-  const [days,         setDays]         = useState(60)
-  const [minShifts,    setMinShifts]    = useState(8)
-  const [maxIncidents, setMaxIncidents] = useState(2)
+  const [open,           setOpen]           = useState(false)
+  const [data,           setData]           = useState(null)
+  const [loading,        setLoading]        = useState(false)
+  const [err,            setErr]            = useState('')
+  const [copied,         setCopied]         = useState(false)
+  const [availableGroups, setAvailableGroups] = useState([])
+  const [selectedGroups, setSelectedGroups] = useState(['Showcase'])
+  const [customGroup,    setCustomGroup]    = useState('')
+  const [days,           setDays]           = useState(60)
+  const [minShifts,      setMinShifts]      = useState(8)
+  const [maxIncidents,   setMaxIncidents]   = useState(2)
+
+  useEffect(() => {
+    getMySites()
+      .then(r => {
+        const groups = Array.from(new Set((r.data || []).map(s => s.group).filter(Boolean))).sort()
+        setAvailableGroups(groups)
+      })
+      .catch(() => {})
+  }, [])
+
+  function toggleGroup(g) {
+    setSelectedGroups(prev => prev.includes(g) ? prev.filter(x => x !== g) : [...prev, g])
+  }
+
+  function addCustom() {
+    const v = customGroup.trim()
+    if (!v) return
+    if (!selectedGroups.includes(v)) setSelectedGroups(prev => [...prev, v])
+    setCustomGroup('')
+  }
 
   async function run() {
     setLoading(true); setErr('')
+    const groups = selectedGroups.length ? selectedGroups.join(',') : '*'
     try {
       const r = await getIncidentsGap({
-        site_group: siteGroup, days, min_shifts: minShifts, max_incidents: maxIncidents,
+        site_group: groups, days, min_shifts: minShifts, max_incidents: maxIncidents,
       })
       setData(r.data)
     } catch (ex) {
@@ -376,9 +399,40 @@ function GapReportPanel({ colour }) {
 
       {open && (
         <div style={{ padding:'16px 20px 20px', borderTop:'1px solid var(--border)' }}>
-          <div style={{ display:'grid', gridTemplateColumns:'repeat(4, 1fr) auto', gap:12, alignItems:'end', marginBottom:14 }}>
-            <div><label style={lbl}>Site group</label>
-              <input value={siteGroup} onChange={e => setSiteGroup(e.target.value)} style={inp} /></div>
+          <div style={{ marginBottom:14 }}>
+            <label style={lbl}>Site groups (tick any — leave all off to search every group)</label>
+            <div style={{ display:'flex', flexWrap:'wrap', gap:6, marginBottom:8 }}>
+              {availableGroups.map(g => {
+                const on = selectedGroups.includes(g)
+                return (
+                  <button key={g} type="button" onClick={() => toggleGroup(g)} style={{
+                    padding:'6px 12px', borderRadius:16, fontSize:12, fontWeight:600, cursor:'pointer',
+                    border: on ? `1.5px solid ${c}` : '1px solid var(--border)',
+                    background: on ? `${c}22` : 'var(--navy-light)',
+                    color: on ? c : 'var(--text-muted)',
+                  }}>{on ? '✓ ' : ''}{g}</button>
+                )
+              })}
+              {selectedGroups.filter(g => !availableGroups.includes(g)).map(g => (
+                <button key={g} type="button" onClick={() => toggleGroup(g)} style={{
+                  padding:'6px 12px', borderRadius:16, fontSize:12, fontWeight:600, cursor:'pointer',
+                  border: `1.5px solid ${c}`, background: `${c}22`, color: c,
+                }}>✓ {g} ✕</button>
+              ))}
+            </div>
+            <div style={{ display:'flex', gap:6, alignItems:'center' }}>
+              <input value={customGroup} onChange={e => setCustomGroup(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addCustom())}
+                placeholder="Add another group name…"
+                style={{ ...inp, maxWidth:260 }} />
+              <button type="button" onClick={addCustom} style={{
+                padding:'8px 12px', borderRadius:7, border:'1px solid var(--border)',
+                background:'var(--navy-light)', color:'var(--text-muted)', fontSize:12, cursor:'pointer',
+              }}>+ Add</button>
+            </div>
+          </div>
+
+          <div style={{ display:'grid', gridTemplateColumns:'repeat(3, 1fr) auto', gap:12, alignItems:'end', marginBottom:14 }}>
             <div><label style={lbl}>Window (days)</label>
               <input type="number" min={1} max={365} value={days} onChange={e => setDays(+e.target.value)} style={inp} /></div>
             <div><label style={lbl}>Min shifts</label>
@@ -422,7 +476,8 @@ function GapReportPanel({ colour }) {
                       <th style={th}>Name</th>
                       <th style={th}>Staff ID</th>
                       <th style={th}>Payroll #</th>
-                      <th style={th}>Assigned site</th>
+                      <th style={th}>Site</th>
+                      <th style={th}>Group</th>
                       <th style={th}>Email</th>
                       <th style={{ ...th, textAlign:'right' }}>Shifts</th>
                       <th style={{ ...th, textAlign:'right' }}>Incidents</th>
@@ -434,6 +489,7 @@ function GapReportPanel({ colour }) {
                           <td style={{ ...td, fontFamily:'DM Mono,monospace', fontSize:12 }}>{s.staff_id || '—'}</td>
                           <td style={{ ...td, fontFamily:'DM Mono,monospace', fontSize:12 }}>{s.payroll_number || ''}</td>
                           <td style={td}>{s.assigned_site || <span style={{ color:'var(--text-muted)' }}>—</span>}</td>
+                          <td style={{ ...td, fontSize:12 }}>{s.assigned_site_group || <span style={{ color:'var(--text-muted)' }}>—</span>}</td>
                           <td style={{ ...td, color:'var(--text-muted)', fontSize:12 }}>{s.email}</td>
                           <td style={{ ...td, textAlign:'right', fontFamily:'DM Mono,monospace' }}>{s.shifts_last_period}</td>
                           <td style={{ ...td, textAlign:'right', fontFamily:'DM Mono,monospace', color: s.incidents_last_period === 0 ? '#e05555' : '#f0a030' }}>

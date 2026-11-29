@@ -146,7 +146,8 @@ def incidents_gap_report(
     hr: models.User = Depends(require_hr),
 ):
     """Active staff in the caller's org whose primary assigned site is in
-    `site_group`, who have worked at least `min_shifts` clock-ins in the
+    one of `site_group` (comma-separated, e.g. 'Showcase,Vue', or '*' for
+    any group), who have worked at least `min_shifts` clock-ins in the
     last `days`, but have recorded `max_incidents` or fewer incident reports
     in the same window. Default: Showcase staff with >=8 shifts and <=2
     incidents over 60 days. HR-scoped to the caller's organisation."""
@@ -155,16 +156,19 @@ def incidents_gap_report(
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     is_sa  = hr.role == models.UserRole.superadmin
 
+    groups = [g.strip() for g in site_group.split(',') if g.strip()]
+
     user_q = (
         db.query(models.User)
         .join(models.Site, models.User.assigned_site_id == models.Site.id)
         .filter(
-            models.Site.group == site_group,
             models.User.is_active == True,
             models.User.is_archived.isnot(True),
             models.User.is_erased.isnot(True),
         )
     )
+    if groups and groups != ['*']:
+        user_q = user_q.filter(models.Site.group.in_(groups))
     if not is_sa:
         user_q = user_q.filter(models.User.organisation_id == hr.organisation_id)
     users = user_q.all()
@@ -215,6 +219,7 @@ def incidents_gap_report(
                 "payroll_number":       u.payroll_number or "",
                 "email":                u.email,
                 "assigned_site":        u.assigned_site.name if u.assigned_site else None,
+                "assigned_site_group":  u.assigned_site.group if u.assigned_site else None,
                 "shifts_last_period":    shifts,
                 "incidents_last_period": incidents,
             })
