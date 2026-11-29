@@ -96,9 +96,10 @@ export default function ApplyPage() {
   const [done,    setDone]    = useState(null)   // { application_id, reference }
 
   // CAPTCHA state for final step
-  const [captchaA,   setCaptchaA]   = useState(() => Math.floor(Math.random() * 12) + 1)
-  const [captchaB,   setCaptchaB]   = useState(() => Math.floor(Math.random() * 12) + 1)
-  const [captchaAns, setCaptchaAns] = useState('')
+  const [captchaA,     setCaptchaA]     = useState(() => Math.floor(Math.random() * 12) + 1)
+  const [captchaB,     setCaptchaB]     = useState(() => Math.floor(Math.random() * 12) + 1)
+  const [captchaAns,   setCaptchaAns]   = useState('')
+  const [captchaFocus, setCaptchaFocus] = useState(false)
 
   function refreshCaptcha() {
     setCaptchaA(Math.floor(Math.random() * 12) + 1)
@@ -364,7 +365,9 @@ export default function ApplyPage() {
                 maxLength={3}
                 value={captchaAns}
                 onChange={e => setCaptchaAns(e.target.value.replace(/\D/g, '').slice(0, 3))}
-                placeholder="?"
+                onFocus={() => setCaptchaFocus(true)}
+                onBlur={() => setCaptchaFocus(false)}
+                placeholder={captchaFocus ? '' : '?'}
                 style={{
                   width:72, padding:'10px 12px', borderRadius:8,
                   border:'1.5px solid #b0d0b0', background:'#fff',
