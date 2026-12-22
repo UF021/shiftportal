@@ -663,8 +663,9 @@ def _send_forward_email(inc, recipients: list, forwarded_by: str, org_name: str,
 
 def _record_forwarded(inc: models.IncidentReport, recipients: list, db):
     """Merge new recipients into inc.forwarded_to and commit."""
-    existing = set(e.strip() for e in inc.forwarded_to.split(',') if inc.forwarded_to and e.strip())
-    existing.update(recipients)
+    current = inc.forwarded_to or ''
+    existing = {e.strip() for e in current.split(',') if e.strip()}
+    existing.update(r.strip() for r in recipients if r and r.strip())
     inc.forwarded_to = ', '.join(sorted(existing))
     db.commit()
 
