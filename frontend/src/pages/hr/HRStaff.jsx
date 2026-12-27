@@ -238,6 +238,7 @@ export default function HRStaff() {
     filtered.forEach(s => {
       initial[s.id] = {
         staff_id:              s.staff_id && s.staff_id !== 'TBC' ? s.staff_id : '',
+        payroll_number:        s.payroll_number || '',
         pay_rate:              s.pay_rate != null ? String(parseFloat(s.pay_rate).toFixed(2)) : '12.71',
         staff_type:            s.staff_type || 'payroll',
         employment_start_date: s.employment_start_date || '',
@@ -271,7 +272,7 @@ export default function HRStaff() {
     return (bulkEdits[s.id]?.[field] ?? '') !== orig
   }
 
-  const BULK_FIELDS_BASE = ['pay_rate','staff_type','employment_start_date','sia_licence','sia_expiry','ni_number']
+  const BULK_FIELDS_BASE = ['payroll_number','pay_rate','staff_type','employment_start_date','sia_licence','sia_expiry','ni_number']
   const bulkFields = isSuperadmin ? ['staff_id', ...BULK_FIELDS_BASE] : BULK_FIELDS_BASE
 
   async function saveBulkEdits() {
@@ -282,6 +283,7 @@ export default function HRStaff() {
       await Promise.all(toSave.map(s => {
         const e = bulkEdits[s.id]
         const payload = {
+          payroll_number:        e.payroll_number        ? e.payroll_number.trim() : null,
           pay_rate:              e.pay_rate              ? parseFloat(e.pay_rate) : null,
           staff_type:            e.staff_type            || 'payroll',
           employment_start_date: e.employment_start_date || null,
@@ -789,6 +791,7 @@ export default function HRStaff() {
                   <input type="checkbox" checked={allSelected} onChange={toggleAll} title={allSelected ? 'Deselect all' : 'Select all'} />
                 </th>
                 <th>Staff ID</th>
+                <th>Payroll #</th>
                 <th>Name</th>
                 <th>Pay/hr</th>
                 <th>Category</th>
@@ -827,6 +830,13 @@ export default function HRStaff() {
                             {s.staff_id && s.staff_id !== 'TBC' ? s.staff_id : ''}
                           </span>
                         )}
+                      </td>
+                      <td style={chStyle('payroll_number')}>
+                        <input value={e.payroll_number ?? ''}
+                          onChange={ev => bCell(s.id, 'payroll_number', ev.target.value.replace(/\s+/g, ''))}
+                          placeholder=""
+                          title="Payroll number — leave blank if none"
+                          style={{ ...inp, width:72, fontFamily:'DM Mono,monospace' }} />
                       </td>
                       <td>
                         <div style={{ fontWeight:600, fontSize:13 }}>{s.full_name}</div>
@@ -878,7 +888,7 @@ export default function HRStaff() {
                   )
                 })}
                 {filtered.length === 0 && (
-                  <tr><td colSpan={9} style={{ textAlign:'center', padding:40, color:'var(--text-muted)' }}>No staff found.</td></tr>
+                  <tr><td colSpan={10} style={{ textAlign:'center', padding:40, color:'var(--text-muted)' }}>No staff found.</td></tr>
                 )}
               </tbody>
             </table>

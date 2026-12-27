@@ -176,6 +176,7 @@ class EditUserRequest(BaseModel):
     role:                  Optional[str]   = None   # 'staff' | 'manager'
     # Employment
     staff_id:              Optional[str]   = None
+    payroll_number:        Optional[str]   = None
     employment_start_date: Optional[date]  = None
     pay_rate:              Optional[float] = None
     assigned_site_id:      Optional[int]   = None

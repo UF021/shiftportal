@@ -131,6 +131,7 @@ def _build_staff_response(users, db):
             # Identity
             "id":                    u.id,
             "staff_id":              u.staff_id,
+            "payroll_number":        u.payroll_number,
             "full_name":             u.full_name,
             "email":                 u.email,
             # Personal
@@ -308,6 +309,9 @@ def update_staff(
             raise HTTPException(403, "Only superadmin can change Staff ID")
         log_field_change(db, u, hr, 'staff_id', u.staff_id, req.staff_id)
         u.staff_id = req.staff_id
+    if req.payroll_number is not None and (req.payroll_number or None) != u.payroll_number:
+        log_field_change(db, u, hr, 'payroll_number', u.payroll_number, req.payroll_number)
+        u.payroll_number = req.payroll_number or None
     if req.employment_start_date is not None: u.employment_start_date = req.employment_start_date
     if req.pay_rate              is not None: u.pay_rate              = req.pay_rate
     if req.assigned_site_id      is not None: u.assigned_site_id      = req.assigned_site_id
