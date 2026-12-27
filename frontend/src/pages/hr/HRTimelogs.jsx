@@ -736,6 +736,17 @@ export function HRTimelogs() {
           setPayLoading(true)
           setPayData(null)
           try {
+            // Fetch approved holidays for the org once, filter per user by date overlap
+            const fromD = payFrom ? new Date(payFrom + 'T00:00:00') : null
+            const toD   = payTo   ? new Date(payTo   + 'T23:59:59') : null
+            const holsRes = await getAllHols({ status_filter: 'approved' }).catch(() => ({ data: [] }))
+            const allApprovedHols = (holsRes.data || []).filter(h => {
+              if (!fromD || !toD) return true
+              const hFrom = new Date(h.from_date + 'T00:00:00')
+              const hTo   = new Date(h.to_date   + 'T23:59:59')
+              return hFrom <= toD && hTo >= fromD
+            })
+
             const rows = await Promise.all([...paySelected].map(async uid => {
               const s = staff.find(x => x.id === uid)
               const p = { staff_id: uid }
@@ -751,8 +762,28 @@ export function HRTimelogs() {
               const bhPremium    = parseFloat((bhMins / 60 * 0.5).toFixed(3))
               // payableHrs = workedHrs + bhPremium  (≡ regHrs + bhHrs × 1.5)
               const payableHrs   = parseFloat((workedHrs + bhPremium).toFixed(3))
+
+              // Approved holidays for this user — prorate pay hours by overlap/total days
+              const userHols = allApprovedHols.filter(h => h.user_id === uid)
+              let holidayHrs   = 0
+              let parentalDays = 0
+              for (const h of userHols) {
+                const hFrom = new Date(h.from_date + 'T00:00:00')
+                const hTo   = new Date(h.to_date   + 'T23:59:59')
+                const oStart = fromD && hFrom < fromD ? fromD : hFrom
+                const oEnd   = toD   && hTo   > toD   ? toD   : hTo
+                const overlapDays = Math.max(0, Math.round((oEnd - oStart) / 86400000) + 1)
+                const leaveType = (h.leave_type || 'holiday').toLowerCase()
+                if (leaveType === 'maternity' || leaveType === 'paternity') {
+                  parentalDays += overlapDays
+                } else if (h.holiday_pay_hours && h.days) {
+                  holidayHrs += (h.holiday_pay_hours * overlapDays) / h.days
+                }
+              }
+              holidayHrs = parseFloat(holidayHrs.toFixed(2))
+
               const grossPay     = s?.pay_rate
-                ? parseFloat((payableHrs * s.pay_rate).toFixed(2))
+                ? parseFloat(((payableHrs + holidayHrs) * s.pay_rate).toFixed(2))
                 : null
 
               const activatedAt   = s?.activated_at ? new Date(s.activated_at) : null
@@ -764,6 +795,8 @@ export function HRTimelogs() {
 
               return {
                 id:              uid,
+                staffId:         s?.staff_id && s.staff_id !== 'TBC' ? s.staff_id : '',
+                payrollNumber:   s?.payroll_number || '',
                 name:            s?.full_name        || '—',
                 address:         addrParts.join(', ') || '—',
                 ni:              s?.ni_number        || '—',
@@ -777,6 +810,8 @@ export function HRTimelogs() {
                 workedHrs,
                 bhPremium,
                 payableHrs,
+                holidayHrs,
+                parentalDays,
                 rate:     s?.pay_rate || null,
                 gross:    grossPay,
               }
@@ -793,15 +828,19 @@ export function HRTimelogs() {
           if (!payData?.length) return
           const periodLabel = payFrom && payTo ? `${payFrom} to ${payTo}` : payFrom ? `from ${payFrom}` : payTo ? `to ${payTo}` : 'all time'
           const header = [
+            'Staff ID', 'Payroll No.',
             'Name', 'Full Address', 'Telephone', 'NI Number', 'Date of Birth', 'Email',
             'Employment Start Date', 'New Employee (last 30 days)',
             'Regular Hours', 'Bank Holiday Hours (×½ premium)', 'Total Hours',
+            'Approved Holiday Hours', 'Parental Leave (Days)',
             'Pay Rate (£/hr)', 'Gross Pay (£)',
           ]
           const rows = payData.map(r => [
+            r.staffId, r.payrollNumber,
             r.name, r.address, r.phone, r.ni, r.dob, r.email,
             r.employmentStart, r.isNew ? 'YES' : '',
             r.workedHrs, r.bhPremium, r.payableHrs,
+            r.holidayHrs || '', r.parentalDays || '',
             r.rate ?? '', r.gross ?? '',
           ])
           const csv = [header, ...rows]
@@ -899,6 +938,8 @@ export function HRTimelogs() {
                     <table>
                       <thead>
                         <tr>
+                          <th>Staff ID</th>
+                          <th>Payroll #</th>
                           <th>Name</th>
                           <th>Address</th>
                           <th>NI Number</th>
@@ -908,13 +949,17 @@ export function HRTimelogs() {
                           <th>Reg. Hours</th>
                           <th style={{ background: 'rgba(245,158,11,.15)', color: '#92400e' }}>🏦 BH Hours</th>
                           <th title="Regular hours + (BH hours × 1.5)">Total Payable Hours</th>
+                          <th style={{ background: 'rgba(99,102,241,.12)', color: '#4f46e5' }} title="Approved holiday hours in this period">🏖️ Holiday Hrs</th>
+                          <th title="Maternity/Paternity leave days in this period">Parental (d)</th>
                           <th>Pay Rate</th>
-                          <th>Gross Pay</th>
+                          <th title="(Worked hours + BH premium + Holiday hours) × rate">Gross Pay</th>
                         </tr>
                       </thead>
                       <tbody>
                         {payData.map(r => (
                           <tr key={r.id} style={{ background: r.isNew ? 'rgba(245,158,11,.07)' : undefined }}>
+                            <td style={{ fontFamily: 'DM Mono,monospace', fontSize: 12 }}>{r.staffId || '—'}</td>
+                            <td style={{ fontFamily: 'DM Mono,monospace', fontSize: 12 }}>{r.payrollNumber || ''}</td>
                             <td>
                               <strong>{r.name}</strong>
                               {r.isNew && (
@@ -936,6 +981,12 @@ export function HRTimelogs() {
                               {r.bhPremium > 0 ? `${r.bhPremium}h` : '—'}
                             </td>
                             <td style={{ fontFamily: 'DM Mono,monospace', fontWeight: 700, color: 'var(--green)' }}>{r.payableHrs}h</td>
+                            <td style={{ fontFamily: 'DM Mono,monospace', fontWeight: 700, color: r.holidayHrs > 0 ? '#4f46e5' : 'var(--text-muted)', background: r.holidayHrs > 0 ? 'rgba(99,102,241,.08)' : undefined }}>
+                              {r.holidayHrs > 0 ? `${r.holidayHrs}h` : '—'}
+                            </td>
+                            <td style={{ fontFamily: 'DM Mono,monospace', color: r.parentalDays > 0 ? 'var(--text)' : 'var(--text-muted)' }}>
+                              {r.parentalDays > 0 ? r.parentalDays : '—'}
+                            </td>
                             <td style={{ fontFamily: 'DM Mono,monospace', color: r.rate ? 'var(--text)' : 'var(--text-muted)' }}>
                               {r.rate ? `£${r.rate}/hr` : '—'}
                             </td>
@@ -945,7 +996,7 @@ export function HRTimelogs() {
                           </tr>
                         ))}
                         <tr style={{ background: 'rgba(106,191,63,.06)', borderTop: '2px solid rgba(106,191,63,.3)' }}>
-                          <td colSpan={6} style={{ fontWeight: 700, color: 'var(--text-muted)', fontSize: 12 }}>TOTALS</td>
+                          <td colSpan={8} style={{ fontWeight: 700, color: 'var(--text-muted)', fontSize: 12 }}>TOTALS</td>
                           <td style={{ fontFamily: 'DM Mono,monospace', fontWeight: 700, color: 'var(--green)' }}>
                             {payData.reduce((s, r) => s + r.workedHrs, 0).toFixed(2)}h
                           </td>
@@ -954,6 +1005,12 @@ export function HRTimelogs() {
                           </td>
                           <td style={{ fontFamily: 'DM Mono,monospace', fontWeight: 900, color: 'var(--green)' }}>
                             {payData.reduce((s, r) => s + r.payableHrs, 0).toFixed(2)}h
+                          </td>
+                          <td style={{ fontFamily: 'DM Mono,monospace', fontWeight: 700, color: '#4f46e5', background: 'rgba(99,102,241,.08)' }}>
+                            {payData.reduce((s, r) => s + r.holidayHrs, 0).toFixed(2)}h
+                          </td>
+                          <td style={{ fontFamily: 'DM Mono,monospace', fontWeight: 700 }}>
+                            {payData.reduce((s, r) => s + r.parentalDays, 0) || '—'}
                           </td>
                           <td />
                           <td style={{ fontFamily: 'DM Mono,monospace', fontWeight: 900, fontSize: 15, color: 'var(--green)' }}>
