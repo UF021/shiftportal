@@ -5,6 +5,7 @@ import { useAuth } from '../../api/AuthContext'
 import { useBrand } from '../../api/BrandContext'
 import { getMyClockHistory, getMyMessages, getMyTraining, getMyIncidents } from '../../api/client'
 import { useDocs } from '../../api/DocsContext'
+import { nextPayDay, formatUkDate, shouldShowPayDayCard } from '../../utils/payCycle'
 
 function fmtDuration(mins) {
   if (mins == null) return '—'
@@ -254,6 +255,38 @@ export default function StaffDashboard() {
         ))}
       </div>
     </div>
+
+    {/* Next pay day — Ikan FM payroll staff only */}
+    {shouldShowPayDayCard(user) && (() => {
+      const pay = nextPayDay()
+      return (
+        <div style={{
+          background:'#fff', border:'1px solid #e0ead0', borderRadius:16,
+          padding:'18px 20px', marginBottom:14,
+          boxShadow:'0 1px 2px rgba(0,0,0,.04)',
+        }}>
+          <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:10 }}>
+            <span style={{ fontSize:20 }} aria-hidden="true">📅</span>
+            <div style={{
+              fontSize:11, fontWeight:700, color:'#6a8a6a',
+              textTransform:'uppercase', letterSpacing:'.08em',
+            }}>
+              Next pay day is:
+            </div>
+          </div>
+          <div style={{
+            fontSize:26, fontWeight:800, color:'#1a2a1a',
+            lineHeight:1.15, marginBottom:8,
+            wordBreak:'keep-all',
+          }}>
+            {formatUkDate(pay.payDayIso)}
+          </div>
+          <div style={{ fontSize:13, color:'#4a6a4a', lineHeight:1.5 }}>
+            Covers hours worked between {formatUkDate(pay.hoursFromIso)} and {formatUkDate(pay.hoursToIso)}
+          </div>
+        </div>
+      )
+    })()}
 
     {(gone||warn) && (
       <div style={{ background:gone?'#fde8e8':'#fef9e8', border:`1px solid ${gone?'#e08080':'#f0c060'}`, borderRadius:10, padding:'12px 16px', fontSize:13, color:gone?'#a02020':'#7a5000', marginBottom:14 }}>
