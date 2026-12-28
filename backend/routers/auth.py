@@ -231,6 +231,7 @@ def get_me(current_user: models.User = Depends(get_current_user)):
         "postcode":              current_user.postcode,
         "employment_start_date": str(current_user.employment_start_date) if current_user.employment_start_date else None,
         "pay_rate":              current_user.pay_rate,
+        "staff_type":            current_user.staff_type or None,
         "ni_number":             current_user.ni_number,
         "sia_licence":           current_user.sia_licence,
         "sia_expiry":            str(current_user.sia_expiry) if current_user.sia_expiry else None,
