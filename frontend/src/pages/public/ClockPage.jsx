@@ -120,31 +120,68 @@ export default function ClockPage() {
       .catch(() => setPhase('site_error'))
   }, [])
 
+  // Phones indoors often return a rough Wi-Fi/mast-based first fix that can be
+  // hundreds of metres out. Listen for up to GPS_WINDOW_MS and keep the most
+  // accurate reading, stopping early once we have a good on-site fix.
   function startGPS(data) {
     if (!navigator.geolocation) {
       setPhase(data.gps_enabled ? 'gps_unavailable' : 'form')
       return
     }
     setPhase('gps_checking')
-    navigator.geolocation.getCurrentPosition(
+    const hasSite = data.gps_enabled && data.site_lat && data.site_lng
+    const radius  = data.gps_radius_m || 70
+    const GPS_WINDOW_MS = 10_000
+    let best = null
+    let done = false
+    let watchId = null
+    let timer   = null
+
+    const finish = () => {
+      if (done) return
+      done = true
+      if (watchId != null) navigator.geolocation.clearWatch(watchId)
+      clearTimeout(timer)
+      if (!best) return
+      setGpsCoords({ lat: best.lat, lng: best.lng })
+      if (!hasSite) { setPhase('form'); return }
+      setDistance(best.dist)
+      if (best.dist > radius) {
+        setPhase('too_far')
+        fetch(`${BASE}/clock/${slug}/${siteCode}/gps-precheck-failed`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ gps_lat: best.lat, gps_lng: best.lng, gps_accuracy_m: best.acc }),
+        }).catch(() => {})
+      } else {
+        setPhase('form')
+      }
+    }
+
+    watchId = navigator.geolocation.watchPosition(
       pos => {
-        const { latitude: lat, longitude: lng } = pos.coords
-        setGpsCoords({ lat, lng })
-        if (data.gps_enabled && data.site_lat && data.site_lng) {
-          const dist = Math.round(haversine(lat, lng, data.site_lat, data.site_lng))
-          setDistance(dist)
-          setPhase(dist > 70 ? 'too_far' : 'form')
-        } else {
-          setPhase('form')
-        }
+        const { latitude: lat, longitude: lng, accuracy } = pos.coords
+        const acc  = accuracy != null ? Math.round(accuracy) : null
+        const dist = hasSite ? Math.round(haversine(lat, lng, data.site_lat, data.site_lng)) : 0
+        if (!best || (acc ?? 9999) < (best.acc ?? 9999)) best = { lat, lng, acc, dist }
+        // Good enough: on site, or not on site but with a precise reading.
+        if (!hasSite || dist <= radius || (acc != null && acc <= 20)) finish()
       },
       err => {
+        if (best) { finish(); return }
+        done = true
+        if (watchId != null) navigator.geolocation.clearWatch(watchId)
+        clearTimeout(timer)
         if (!data.gps_enabled) { setPhase('form'); return }
         if (err.code === 3) setPhase('gps_timeout')
         else                setPhase('gps_denied')
       },
-      { enableHighAccuracy: true, timeout: 15_000 }
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 }
     )
+    timer = setTimeout(() => {
+      if (best) finish()
+      // no reading yet: let the watch's own 15s timeout report the error
+    }, GPS_WINDOW_MS)
   }
 
   // ── Open override form ────────────────────────────────────────────────────
@@ -336,6 +373,11 @@ export default function ClockPage() {
       {siteInfo && (
         <div style={{ color: 'rgba(255,255,255,.7)', fontSize: 15, marginTop: 8, textAlign: 'center' }}>
           {siteInfo.site_name}
+        </div>
+      )}
+      {phase === 'gps_checking' && (
+        <div style={{ color: 'rgba(255,255,255,.6)', fontSize: 13, marginTop: 14, textAlign: 'center' }}>
+          This can take up to 10 seconds indoors — please keep this page open.
         </div>
       )}
     </Screen>

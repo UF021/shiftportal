@@ -381,6 +381,7 @@ class ClockFailure(Base):
     gps_lat          = Column(Float, nullable=True)
     gps_lng          = Column(Float, nullable=True)
     distance_metres  = Column(Float, nullable=True)
+    gps_accuracy_m   = Column(Float, nullable=True)   # phone-reported accuracy, metres
     attempted_at     = Column(DateTime(timezone=True), server_default=func.now())
     ip_address       = Column(String(50), nullable=True)
 

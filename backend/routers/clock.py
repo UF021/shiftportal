@@ -242,7 +242,7 @@ def _sia_status(expiry: date | None) -> str:
 
 def _record_failure(
     db: Session, org_id: int, user_id, staff_id_entered: str, site_id,
-    reason: str, lat, lng, distance, ip: str | None = None,
+    reason: str, lat, lng, distance, ip: str | None = None, accuracy: float | None = None,
 ):
     f = models.ClockFailure(
         organisation_id  = org_id,
@@ -253,6 +253,7 @@ def _record_failure(
         gps_lat          = lat,
         gps_lng          = lng,
         distance_metres  = distance,
+        gps_accuracy_m   = accuracy,
         ip_address       = ip,
     )
     db.add(f)
@@ -723,6 +724,7 @@ def list_failures(
             "site_name":       r.site.name if r.site else None,
             "failure_reason":  r.failure_reason,
             "distance_metres": r.distance_metres,
+            "gps_accuracy_m":  r.gps_accuracy_m,
             "gps_lat":         r.gps_lat,
             "gps_lng":         r.gps_lng,
             "attempted_at":    r.attempted_at.isoformat() if r.attempted_at else None,
@@ -1157,9 +1159,34 @@ def site_info(org_slug: str, site_code: str, db: Session = Depends(get_db)):
         "site_address":   site.address,
         "site_lat":       site.site_lat,
         "site_lng":       site.site_lng,
+        "gps_radius_m":   site.gps_radius_m or 70,
         "gps_enabled":    has_gps,
         "has_gps_coords": has_gps,
     }
+
+
+class GPSPrecheckLog(BaseModel):
+    gps_lat:         float
+    gps_lng:         float
+    gps_accuracy_m:  Optional[float] = None
+
+
+@router.post("/{org_slug}/{site_code}/gps-precheck-failed", status_code=204)
+def log_gps_precheck_failure(
+    org_slug: str, site_code: str, body: GPSPrecheckLog, request: Request,
+    db: Session = Depends(get_db),
+):
+    """Record a 'Not On Site' block that happened on the phone before the
+    staff member entered their details. No user is known at this point, and
+    this never counts towards auto-suspension."""
+    org, site = _get_site(db, org_slug, site_code)
+    if site.site_lat is None or site.site_lng is None:
+        return
+    dist = haversine_metres(body.gps_lat, body.gps_lng, site.site_lat, site.site_lng)
+    ip = request.client.host if request.client else None
+    _record_failure(db, org.id, None, "", site.id, 'gps_precheck', body.gps_lat, body.gps_lng, dist, ip,
+                    accuracy=body.gps_accuracy_m)
+    db.commit()
 
 
 # ── QR Clock in (no JWT — staff_id + name auth) ───────────────────────────────

@@ -14,6 +14,11 @@ function reasonLabel(row) {
   if (row.failure_reason === 'gps_mismatch' && row.distance_metres != null) {
     return `Wrong Location (${Math.round(row.distance_metres)} metres away)`
   }
+  if (row.failure_reason === 'gps_precheck') {
+    const acc = row.gps_accuracy_m != null ? `, phone accuracy ±${Math.round(row.gps_accuracy_m)}m` : ''
+    const d   = row.distance_metres != null ? `${Math.round(row.distance_metres)} metres away` : 'distance unknown'
+    return `Blocked on phone before sign-in (${d}${acc})`
+  }
   const fn = REASON_LABELS[row.failure_reason]
   return fn ? fn() : row.failure_reason
 }
@@ -122,7 +127,7 @@ export default function HRClockFailures() {
                 <tr><td colSpan={6} style={{ textAlign:'center', padding:40, color:'var(--text-muted)' }}>No failure records found.</td></tr>
               ) : filtered.map(r => {
                 const isBlocked   = r.failure_reason === 'account_blocked'
-                const isGps       = r.failure_reason === 'gps_mismatch'
+                const isGps       = r.failure_reason === 'gps_mismatch' || r.failure_reason === 'gps_precheck'
                 const label       = reasonLabel(r)
                 const when        = r.attempted_at ? new Date(r.attempted_at) : null
                 const dateStr     = when ? when.toLocaleDateString('en-GB', { day:'2-digit', month:'2-digit', year:'numeric' }) : '—'
