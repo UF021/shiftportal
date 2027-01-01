@@ -295,8 +295,10 @@ export default function ClockPage() {
       const body = {
         staff_id:         form.staffId.trim(),
         full_name:        form.fullName.trim(),
-        gps_lat:          null,
-        gps_lng:          null,
+        // Still send whatever location the phone gave, so HR can see where
+        // the override was made from. It is not used to block the override.
+        gps_lat:          gpsCoords?.lat ?? null,
+        gps_lng:          gpsCoords?.lng ?? null,
         manager_override: true,
         manager_name:     overrideForm.managerName.trim(),
         override_reason:  overrideForm.reason,

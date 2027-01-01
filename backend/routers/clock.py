@@ -172,6 +172,16 @@ def _check_gps(site: models.Site, gps_lat: Optional[float], gps_lng: Optional[fl
     return True
 
 
+def _override_location_note(site: models.Site, lat, lng) -> str:
+    """Appended to override notes so HR can see where the phone actually was."""
+    if lat is None or lng is None:
+        return " | Phone location: not shared"
+    if site.site_lat is None or site.site_lng is None:
+        return f" | Phone location: {lat:.5f},{lng:.5f}"
+    dist = round(haversine_metres(lat, lng, site.site_lat, site.site_lng))
+    return f" | Phone location: {dist:,} m from site"
+
+
 def _calc_lateness(scheduled_start: Optional[str], now: datetime) -> tuple[bool, int]:
     """Return (is_late, minutes_late) for a clock-in.
 
@@ -1299,6 +1309,7 @@ def clock_in(
         override_notes = (
             f"[OVERRIDE] Manager: {body.manager_name.strip()} | "
             f"Reason: {body.override_reason or 'Not specified'}"
+            + _override_location_note(site, body.gps_lat, body.gps_lng)
         )
         event = models.ClockEvent(
             organisation_id = org.id,
@@ -1309,8 +1320,8 @@ def clock_in(
             scheduled_start = body.scheduled_start,
             is_late         = is_late,
             minutes_late    = minutes_late,
-            gps_lat         = None,
-            gps_lng         = None,
+            gps_lat         = body.gps_lat,
+            gps_lng         = body.gps_lng,
             gps_verified    = False,
             entry_notes     = override_notes,
         )
@@ -1472,6 +1483,7 @@ def clock_out(
         override_notes = (
             f"[OVERRIDE] Manager: {body.manager_name.strip()} | "
             f"Reason: {body.override_reason or 'Not specified'}"
+            + _override_location_note(site, body.gps_lat, body.gps_lng)
         )
         event = models.ClockEvent(
             organisation_id = org.id,
@@ -1479,8 +1491,8 @@ def clock_out(
             site_id         = site.id,
             event_type      = models.ClockEventType.clock_out,
             timestamp       = now,
-            gps_lat         = None,
-            gps_lng         = None,
+            gps_lat         = body.gps_lat,
+            gps_lng         = body.gps_lng,
             gps_verified    = False,
             shift_minutes   = shift_minutes,
             entry_notes     = override_notes,
